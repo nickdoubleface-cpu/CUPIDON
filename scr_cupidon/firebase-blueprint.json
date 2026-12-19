@@ -1,0 +1,193 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user avatar configuration, personality matrix, compiled AI system prompt, credit balance, and subscription plan.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "avatarId": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^CUP-(0[0-9]{2}|100)$" },
+        "avatarName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "familyId": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "sensuel": { "type": "number" },
+        "jaloux": { "type": "number" },
+        "humour": { "type": "number" },
+        "timide": { "type": "number" },
+        "communicationStyle": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "boundaries": { "type": "string", "maxLength": 280 },
+        "aiSystemPrompt": { "type": "string", "minLength": 10, "maxLength": 3000 },
+        "radarVisibility": { "type": "string", "enum": ["online", "autonomous", "private", "ghost"], "maxLength": 20 },
+        "blurredZone": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "plan": { "type": "string", "enum": ["free", "pro", "premium", "vip"], "maxLength": 16 },
+        "credits": { "type": "number" },
+        "autonomousPaused": { "type": "boolean" },
+        "onboardingComplete": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "avatarId",
+        "avatarName",
+        "familyId",
+        "sensuel",
+        "jaloux",
+        "humour",
+        "timide",
+        "communicationStyle",
+        "boundaries",
+        "aiSystemPrompt",
+        "radarVisibility",
+        "blurredZone",
+        "plan",
+        "credits",
+        "autonomousPaused",
+        "onboardingComplete",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PrivateRoom": {
+      "title": "PrivateRoom",
+      "description": "Private 1-on-1 3D room shared strictly between the user and one contact avatar.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "contactAvatarId": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^CUP-(0[0-9]{2}|100)$" },
+        "contactName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "contactFamily": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "lastEmotion": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "jealousyLevel": { "type": "number" },
+        "proximity": { "type": "string", "enum": ["close", "mid", "guard"], "maxLength": 16 },
+        "messageCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "contactAvatarId",
+        "contactName",
+        "contactFamily",
+        "lastEmotion",
+        "jealousyLevel",
+        "proximity",
+        "messageCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoomMessage": {
+      "title": "RoomMessage",
+      "description": "Three-layer 3D conversation message (text + emotional TTS profile + 3D avatar action).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sender": { "type": "string", "enum": ["user", "avatar"], "maxLength": 16 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "voiceTone": { "type": "string", "maxLength": 60 },
+        "voicePace": { "type": "string", "maxLength": 40 },
+        "voiceEmotion": { "type": "string", "maxLength": 40 },
+        "expression": { "type": "string", "maxLength": 40 },
+        "gesture": { "type": "string", "maxLength": 40 },
+        "proximity": { "type": "string", "enum": ["close", "mid", "guard"], "maxLength": 16 },
+        "jealousyDelta": { "type": "number" },
+        "creditsCharged": { "type": "number" },
+        "autonomousReportNote": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "roomId",
+        "sender",
+        "text",
+        "voiceTone",
+        "voicePace",
+        "voiceEmotion",
+        "expression",
+        "gesture",
+        "proximity",
+        "jealousyDelta",
+        "creditsCharged",
+        "autonomousReportNote",
+        "createdAt"
+      ]
+    },
+    "AutonomousReport": {
+      "title": "AutonomousReport",
+      "description": "Structured report generated by the user's autonomous avatar upon reconnect.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "contactAvatarId": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^CUP-(0[0-9]{2}|100)$" },
+        "contactName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "peakEmotion": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "recommendedAction": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "creditsUsed": { "type": "number" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "contactAvatarId",
+        "contactName",
+        "peakEmotion",
+        "summary",
+        "recommendedAction",
+        "creditsUsed",
+        "read",
+        "createdAt"
+      ]
+    },
+    "CreditTransaction": {
+      "title": "CreditTransaction",
+      "description": "Ledger entry for message deductions, verified merchant video rewards, and local/global subscription payments.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["message", "video_reward", "subscription", "autonomous"], "maxLength": 24 },
+        "amount": { "type": "number" },
+        "description": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "paymentMethod": { "type": "string", "maxLength": 40 },
+        "currencyAmount": { "type": "string", "maxLength": 60 },
+        "verified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "type",
+        "amount",
+        "description",
+        "paymentMethod",
+        "currencyAmount",
+        "verified",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user avatar profile, compiled AI persona, radar visibility, and credit wallet."
+    },
+    "/users/{userId}/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/PrivateRoom" },
+      "description": "Private 1-on-1 3D conversation rooms owned by the user."
+    },
+    "/users/{userId}/rooms/{roomId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/RoomMessage" },
+      "description": "Chronological 3-layer messages in a private 3D room."
+    },
+    "/users/{userId}/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/AutonomousReport" },
+      "description": "Autonomous avatar activity reports surfaced when the owner reconnects."
+    },
+    "/users/{userId}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/CreditTransaction" },
+      "description": "Immutable credit ledger for message costs, verified video rewards, and subscriptions."
+    }
+  }
+}

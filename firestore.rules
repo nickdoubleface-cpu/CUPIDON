@@ -1,0 +1,323 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidAvatarId(id) {
+      return id is string && id.size() == 7 && id.matches('^CUP-(0[0-9]{2}|100)$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSliderVal(v) {
+      return v is number && v >= 0 && v <= 100;
+    }
+
+    // Validation Blueprints (verbatim synced with firebase-blueprint.json)
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'avatarId', 'avatarName', 'familyId',
+          'sensuel', 'jaloux', 'humour', 'timide',
+          'communicationStyle', 'boundaries', 'aiSystemPrompt',
+          'radarVisibility', 'blurredZone', 'plan', 'credits',
+          'autonomousPaused', 'onboardingComplete', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'avatarId', 'avatarName', 'familyId',
+          'sensuel', 'jaloux', 'humour', 'timide',
+          'communicationStyle', 'boundaries', 'aiSystemPrompt',
+          'radarVisibility', 'blurredZone', 'plan', 'credits',
+          'autonomousPaused', 'onboardingComplete', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && isValidAvatarId(data.avatarId)
+        && data.avatarName is string && data.avatarName.size() >= 1 && data.avatarName.size() <= 80
+        && data.familyId is string && data.familyId.size() >= 1 && data.familyId.size() <= 40
+        && isSliderVal(data.sensuel)
+        && isSliderVal(data.jaloux)
+        && isSliderVal(data.humour)
+        && isSliderVal(data.timide)
+        && data.communicationStyle is string && data.communicationStyle.size() >= 1 && data.communicationStyle.size() <= 60
+        && data.boundaries is string && data.boundaries.size() <= 280
+        && data.aiSystemPrompt is string && data.aiSystemPrompt.size() >= 10 && data.aiSystemPrompt.size() <= 3000
+        && data.radarVisibility is string && data.radarVisibility.size() <= 20
+        && data.radarVisibility in ['online', 'autonomous', 'private', 'ghost']
+        && data.blurredZone is string && data.blurredZone.size() >= 1 && data.blurredZone.size() <= 80
+        && data.plan is string && data.plan.size() <= 16
+        && data.plan in ['free', 'pro', 'premium', 'vip']
+        && data.credits is number && data.credits >= 0 && data.credits <= 500000
+        && data.autonomousPaused is bool
+        && data.onboardingComplete is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateRoom(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'contactAvatarId', 'contactName', 'contactFamily',
+          'lastEmotion', 'jealousyLevel', 'proximity', 'messageCount',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'contactAvatarId', 'contactName', 'contactFamily',
+          'lastEmotion', 'jealousyLevel', 'proximity', 'messageCount',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && isValidAvatarId(data.contactAvatarId)
+        && data.contactName is string && data.contactName.size() >= 1 && data.contactName.size() <= 80
+        && data.contactFamily is string && data.contactFamily.size() >= 1 && data.contactFamily.size() <= 60
+        && data.lastEmotion is string && data.lastEmotion.size() >= 1 && data.lastEmotion.size() <= 40
+        && isSliderVal(data.jealousyLevel)
+        && data.proximity is string && data.proximity.size() <= 16
+        && data.proximity in ['close', 'mid', 'guard']
+        && data.messageCount is number && data.messageCount >= 0 && data.messageCount <= 100000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoomMessage(data, userId, roomId) {
+      return data.keys().hasAll([
+          'ownerId', 'roomId', 'sender', 'text',
+          'voiceTone', 'voicePace', 'voiceEmotion',
+          'expression', 'gesture', 'proximity', 'jealousyDelta',
+          'creditsCharged', 'autonomousReportNote', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'roomId', 'sender', 'text',
+          'voiceTone', 'voicePace', 'voiceEmotion',
+          'expression', 'gesture', 'proximity', 'jealousyDelta',
+          'creditsCharged', 'autonomousReportNote', 'createdAt'
+        ])
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.roomId == roomId
+        && isValidId(data.roomId)
+        && data.sender is string && data.sender.size() <= 16 && data.sender in ['user', 'avatar']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 2000
+        && data.voiceTone is string && data.voiceTone.size() <= 60
+        && data.voicePace is string && data.voicePace.size() <= 40
+        && data.voiceEmotion is string && data.voiceEmotion.size() <= 40
+        && data.expression is string && data.expression.size() <= 40
+        && data.gesture is string && data.gesture.size() <= 40
+        && data.proximity is string && data.proximity.size() <= 16 && data.proximity in ['close', 'mid', 'guard']
+        && data.jealousyDelta is number && data.jealousyDelta >= -50 && data.jealousyDelta <= 50
+        && data.creditsCharged is number && data.creditsCharged >= 0 && data.creditsCharged <= 50
+        && data.autonomousReportNote is string && data.autonomousReportNote.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAutonomousReport(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'contactAvatarId', 'contactName', 'peakEmotion',
+          'summary', 'recommendedAction', 'creditsUsed', 'read', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'contactAvatarId', 'contactName', 'peakEmotion',
+          'summary', 'recommendedAction', 'creditsUsed', 'read', 'createdAt'
+        ])
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && isValidAvatarId(data.contactAvatarId)
+        && data.contactName is string && data.contactName.size() >= 1 && data.contactName.size() <= 80
+        && data.peakEmotion is string && data.peakEmotion.size() >= 1 && data.peakEmotion.size() <= 40
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 1000
+        && data.recommendedAction is string && data.recommendedAction.size() >= 1 && data.recommendedAction.size() <= 400
+        && data.creditsUsed is number && data.creditsUsed >= 0 && data.creditsUsed <= 100
+        && data.read is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCreditTransaction(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'type', 'amount', 'description',
+          'paymentMethod', 'currencyAmount', 'verified', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'type', 'amount', 'description',
+          'paymentMethod', 'currencyAmount', 'verified', 'createdAt'
+        ])
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.type is string && data.type.size() <= 24
+        && data.type in ['message', 'video_reward', 'subscription', 'autonomous']
+        && data.amount is number && data.amount >= -50000 && data.amount <= 50000
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 200
+        && data.paymentMethod is string && data.paymentMethod.size() <= 40
+        && data.currencyAmount is string && data.currencyAmount.size() <= 60
+        && data.verified is bool
+        && data.createdAt is timestamp;
+    }
+
+    // 1. Private User Profile & Wallet (/users/{userId})
+    match /users/{userId} {
+      allow get: if isVerifiedOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().plan == 'free'
+        && incoming().credits <= 100;
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action A: Onboarding / Persona & Avatar customization
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'avatarId', 'avatarName', 'familyId',
+            'sensuel', 'jaloux', 'humour', 'timide',
+            'communicationStyle', 'boundaries', 'aiSystemPrompt',
+            'radarVisibility', 'blurredZone', 'onboardingComplete', 'updatedAt'
+          ])
+          ||
+          // Action B: Credits deduction/reward & autonomous pause state
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'credits', 'autonomousPaused', 'radarVisibility', 'updatedAt'
+          ])
+          ||
+          // Action C: Credits deduction/reward without radar visibility change
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'credits', 'autonomousPaused', 'updatedAt'
+          ])
+          ||
+          // Action D: Subscription plan upgrade + credits grant
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'plan', 'credits', 'autonomousPaused', 'updatedAt'
+          ])
+          ||
+          // Action E: Radar visibility switch
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'radarVisibility', 'autonomousPaused', 'updatedAt'
+          ])
+        );
+
+      allow delete: if false;
+
+      // 2. Private 1-on-1 3D Rooms (/users/{userId}/rooms/{roomId})
+      match /rooms/{roomId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(roomId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(roomId)
+          && isValidPrivateRoom(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(roomId)
+          && isValidPrivateRoom(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().contactAvatarId == existing().contactAvatarId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'lastEmotion', 'jealousyLevel', 'proximity', 'messageCount', 'updatedAt'
+          ])
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow delete: if false;
+
+        // 3. Three-Layer 3D Messages (/users/{userId}/rooms/{roomId}/messages/{messageId})
+        match /messages/{messageId} {
+          allow get: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(roomId) && isValidId(messageId);
+          allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+          allow create: if isVerifiedOwner(userId)
+            && isValidId(userId)
+            && isValidId(roomId)
+            && isValidId(messageId)
+            && isValidRoomMessage(incoming(), userId, roomId)
+            && incoming().createdAt == request.time
+            && exists(/databases/$(database)/documents/users/$(userId)/rooms/$(roomId));
+
+          allow update, delete: if false;
+        }
+      }
+
+      // 4. Autonomous Mode Reconnect Reports (/users/{userId}/reports/{reportId})
+      match /reports/{reportId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(reportId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(reportId)
+          && isValidAutonomousReport(incoming(), userId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(reportId)
+          && isValidAutonomousReport(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['read'])
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow delete: if false;
+      }
+
+      // 5. Immutable Credit Ledger (/users/{userId}/transactions/{txId})
+      match /transactions/{txId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(txId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(txId)
+          && isValidCreditTransaction(incoming(), userId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update, delete: if false;
+      }
+    }
+  }
+}

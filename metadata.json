@@ -1,0 +1,6 @@
+{
+  "name": "CUPIDON",
+  "description": "Aplikasyon rankont amoureuse prive, mond vityèl 3D, ak rezo mesajri anime kote chak avatar gen pèsonalite mèt li.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
