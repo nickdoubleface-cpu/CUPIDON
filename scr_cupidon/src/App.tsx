@@ -1,16 +1,38 @@
 import { useEffect, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  getRedirectResult,
+  onAuthStateChanged,
+  setPersistence,
+  GoogleAuthProvider,
+  signInWithCredential,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type User,
+} from 'firebase/auth';
+import { Capacitor } from '@capacitor/core';
+import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 import { Coins, Loader2, LogOut, PlayCircle } from 'lucide-react';
+import AdminAvatarEditor from './components/AdminAvatarEditor';
 import AvatarCatalogView from './components/AvatarCatalogView';
+import DiscoveryView from './components/DiscoveryView';
 import { BillingPlansView, MerchantVideoModal } from './components/BillingAndVideoModal';
 import OnboardingRitual from './components/OnboardingRitual';
 import PrivateRoom3D from './components/PrivateRoom3D';
 import RadarHomeView from './components/RadarHomeView';
-import { AVATAR_CATALOG, getAvatarById } from './data/avatars';
+import RiggedHumanStudio from './components/RiggedHumanStudio';
+import {
+  applyAvatarCatalogOverrides,
+  AVATAR_CATALOG,
+  getAvatarById,
+  getAvatarPersonality,
+} from './data/avatars';
 import { auth, googleProvider } from './firebase';
+import { loadAvatarCatalogApi } from './services/api';
 import {
   addAutonomousReport,
-  createOrSaveOnboardingProfile,
+  createOnboardingProfile,
   getOrCreatePrivateRoom,
   getUserProfile,
   listAutonomousReports,
@@ -19,7 +41,6 @@ import {
   markReportRead,
   recordTransaction,
   updateUserCreditsAndMode,
-  updateUserPlanAndCredits,
   updateUserRadarVisibility,
 } from './services/firestoreService';
 import {
@@ -29,11 +50,11 @@ import {
   type CreditTransactionDoc,
   type PrivateRoomDoc,
   type RadarStatus,
-  type SubscriptionPlanId,
   type UserProfileDoc,
 } from './types';
 
-type ActiveTab = 'radar' | 'room' | 'catalog' | 'billing';
+type ActiveTab = 'radar' | 'discover' | 'studio' | 'room' | 'catalog' | 'billing' | 'admin';
+const SUPER_ADMIN_EMAIL = 'nickdoubleface@gmail.com';
 
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
@@ -43,7 +64,9 @@ export default function App() {
 
   const [loadingProfile, setLoadingProfile] = useState(false);
   const [userProfile, setUserProfile] = useState<UserProfileDoc | null>(null);
-  const [editingRitual, setEditingRitual] = useState(false);
+  const [catalogReady, setCatalogReady] = useState(false);
+  const [catalogRevision, setCatalogRevision] = useState(0);
+  const [catalogError, setCatalogError] = useState('');
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('radar');
   const [rooms, setRooms] = useState<PrivateRoomDoc[]>([]);
@@ -53,6 +76,26 @@ export default function App() {
   const [videoModalOpen, setVideoModalOpen] = useState(false);
 
   useEffect(() => {
+    if (!Capacitor.isNativePlatform()) {
+      setPersistence(auth, browserLocalPersistence).catch((err) => {
+        console.error('Could not enable Firebase auth persistence:', err);
+      });
+    }
+
+    getRedirectResult(auth).catch((err) => {
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code: unknown }).code)
+          : '';
+      setAuthError(
+        code === 'auth/unauthorized-domain'
+          ? `Firebase pa otorize domèn ${window.location.hostname}. Ajoute l-li nan Firebase Console > Authentication > Settings > Authorized domains.`
+          : err instanceof Error
+            ? err.message
+            : 'Koneksyon Google la echwe. Eseye ankò.',
+      );
+    });
+
     const unsub = onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
       setAuthReady(true);
@@ -62,6 +105,7 @@ export default function App() {
 
   useEffect(() => {
     if (!authReady || !user) {
+      setCatalogReady(false);
       setUserProfile(null);
       setRooms([]);
       setReports([]);
@@ -97,17 +141,100 @@ export default function App() {
     };
   }, [authReady, user]);
 
+  useEffect(() => {
+    if (!authReady || !user) return;
+    let cancelled = false;
+    setCatalogReady(false);
+    loadAvatarCatalogApi()
+      .then((avatars) => {
+        if (cancelled) return;
+        applyAvatarCatalogOverrides(avatars);
+        setCatalogError('');
+        setCatalogRevision((revision) => revision + 1);
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        setCatalogError(
+          error instanceof Error ? error.message : 'Katalòg avatar la pa disponib kounye a.',
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setCatalogReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, user]);
+
+  useEffect(() => {
+    if (!userProfile) return;
+    const avatar = getAvatarById(userProfile.avatarId);
+    setUserProfile((current) =>
+      current
+        ? {
+            ...current,
+            avatarId: avatar.id,
+            avatarName: avatar.displayName,
+            familyId: avatar.familyId,
+            ...getAvatarPersonality(avatar),
+          }
+        : current,
+    );
+  }, [catalogRevision]);
+
   const handleGoogleSignIn = async () => {
     setSigningIn(true);
     setAuthError('');
     try {
+      if (Capacitor.isNativePlatform()) {
+        const result = await FirebaseAuthentication.signInWithGoogle();
+        const idToken = result.credential?.idToken;
+        if (!idToken) throw new Error('Google pa t voye id token pou konekte.');
+        await signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
+        return;
+      }
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      setAuthError(
-        err instanceof Error ? err.message : 'Koneksyon Google la echwe. Eseye ankò.',
-      );
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code: unknown }).code)
+          : '';
+
+      if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          setAuthError(
+            redirectErr instanceof Error
+              ? redirectErr.message
+              : 'Koneksyon Google la echwe. Eseye ankò.',
+          );
+        }
+      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setAuthError('Koneksyon an anile. Klike ankò pou eseye.');
+      } else if (code === 'auth/unauthorized-domain') {
+        setAuthError(
+          `Firebase pa otorize domèn ${window.location.hostname}. Ajoute “${window.location.hostname}” nan Firebase Console > Authentication > Settings > Authorized domains.`,
+        );
+      } else {
+        setAuthError(
+          err instanceof Error ? err.message : 'Koneksyon Google la echwe. Eseye ankò.',
+        );
+      }
     } finally {
       setSigningIn(false);
+    }
+  };
+
+  const handleGoogleSignOut = async () => {
+    try {
+      await signOut(auth);
+      if (Capacitor.isNativePlatform()) {
+        await FirebaseAuthentication.signOut();
+      }
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : 'Dekoneksyon an echwe.');
     }
   };
 
@@ -115,9 +242,8 @@ export default function App() {
     payload: Omit<UserProfileDoc, 'uid' | 'createdAt' | 'updatedAt'>,
   ) => {
     if (!user) return;
-    await createOrSaveOnboardingProfile(user.uid, payload, Boolean(userProfile));
+    await createOnboardingProfile(user.uid, payload);
     setUserProfile({ uid: user.uid, ...payload });
-    setEditingRitual(false);
     setActiveTab('radar');
   };
 
@@ -157,49 +283,6 @@ export default function App() {
     );
     const txList = await listTransactions(user.uid).catch(() => transactions);
     setTransactions(txList);
-  };
-
-  const handleVideoRewardVerified = async (creditsAdded: number, verificationCode: string) => {
-    if (!user || !userProfile) return;
-    const nextCredits = Number((userProfile.credits + creditsAdded).toFixed(2));
-    const pauseAuto = nextCredits < MESSAGE_COST_TOTAL;
-    await updateUserCreditsAndMode(user.uid, nextCredits, pauseAuto);
-    const tx = await recordTransaction(user.uid, {
-      type: 'video_reward',
-      amount: creditsAdded,
-      description: `Videyo Machann 100% verifye (${verificationCode})`,
-      paymentMethod: 'merchant_video',
-      currencyAmount: '+5.00 kr',
-      verified: true,
-    });
-    setUserProfile((prev) =>
-      prev ? { ...prev, credits: nextCredits, autonomousPaused: pauseAuto } : prev,
-    );
-    setTransactions((prev) => [tx, ...prev]);
-  };
-
-  const handlePlanUpgraded = async (
-    planId: SubscriptionPlanId,
-    creditsGranted: number,
-    paymentMethod: string,
-    currencyDisplay: string,
-    reference: string,
-  ) => {
-    if (!user || !userProfile) return;
-    const nextCredits = Number((userProfile.credits + creditsGranted).toFixed(2));
-    await updateUserPlanAndCredits(user.uid, planId, nextCredits, false);
-    const tx = await recordTransaction(user.uid, {
-      type: 'subscription',
-      amount: creditsGranted,
-      description: `Plan ${planId.toUpperCase()} (${reference})`,
-      paymentMethod,
-      currencyAmount: currencyDisplay,
-      verified: true,
-    });
-    setUserProfile((prev) =>
-      prev ? { ...prev, plan: planId, credits: nextCredits, autonomousPaused: false } : prev,
-    );
-    setTransactions((prev) => [tx, ...prev]);
   };
 
   const handleChangeRadarStatus = async (status: RadarStatus) => {
@@ -247,33 +330,8 @@ export default function App() {
     setReports((prev) => prev.map((r) => (r.id === reportId ? { ...r, read: true } : r)));
   };
 
-  const handleAdoptAvatar = async (av: AvatarSpec) => {
-    if (!user || !userProfile) return;
-    const updated: Omit<UserProfileDoc, 'uid' | 'createdAt' | 'updatedAt'> = {
-      displayName: userProfile.displayName,
-      avatarId: av.id,
-      avatarName: av.displayName,
-      familyId: av.familyId,
-      sensuel: userProfile.sensuel,
-      jaloux: userProfile.jaloux,
-      humour: userProfile.humour,
-      timide: userProfile.timide,
-      communicationStyle: userProfile.communicationStyle,
-      boundaries: userProfile.boundaries,
-      aiSystemPrompt: userProfile.aiSystemPrompt,
-      radarVisibility: userProfile.radarVisibility,
-      blurredZone: userProfile.blurredZone,
-      plan: userProfile.plan,
-      credits: userProfile.credits,
-      autonomousPaused: userProfile.autonomousPaused,
-      onboardingComplete: true,
-    };
-    await createOrSaveOnboardingProfile(user.uid, updated, true);
-    setUserProfile({ uid: user.uid, ...updated });
-  };
-
   // Loading gate
-  if (!authReady || (user && loadingProfile)) {
+  if (!authReady || (user && (loadingProfile || !catalogReady))) {
     return (
       <div className="min-h-screen bg-[#090710] flex items-center justify-center">
         <div className="text-center space-y-3">
@@ -358,7 +416,7 @@ export default function App() {
   }
 
   // Mandatory Onboarding Ritual: "Mete Nanm nan Avatar Ou"
-  if (!userProfile || !userProfile.onboardingComplete || editingRitual) {
+  if (!userProfile || !userProfile.onboardingComplete) {
     return (
       <OnboardingRitual
         uid={user.uid}
@@ -370,6 +428,17 @@ export default function App() {
   }
 
   const lowBalance = userProfile.credits < 10;
+  const isSuperAdmin =
+    Boolean(user.emailVerified) && user.email?.toLowerCase() === SUPER_ADMIN_EMAIL;
+  const navigationItems: [ActiveTab, string][] = [
+    ['radar', 'Rada 3D'],
+    ['discover', 'Dekouvèt'],
+    ['studio', 'Studio 3D'],
+    ['room', 'Chanm Prive'],
+    ['catalog', '100 Avatar'],
+    ['billing', 'Plan & Kredi'],
+  ];
+  if (isSuperAdmin) navigationItems.push(['admin', 'Admin']);
 
   // Main CUPIDON Application Shell (Strict 3-Zone Top Bar Contract)
   return (
@@ -385,15 +454,8 @@ export default function App() {
         </button>
 
         {/* Zone 2: 4 Clean Single-Line Navigation Links */}
-        <nav className="flex items-center gap-5 sm:gap-7 text-xs sm:text-sm">
-          {(
-            [
-              ['radar', 'Rada 3D'],
-              ['room', 'Chanm Prive'],
-              ['catalog', '100 Avatar'],
-              ['billing', 'Plan & Kredi'],
-            ] as const
-          ).map(([tabId, label]) => {
+        <nav className="flex max-w-full items-center gap-3 overflow-x-auto sm:gap-5 text-xs sm:text-sm">
+          {navigationItems.map(([tabId, label]) => {
             const active = activeTab === tabId;
             return (
               <button
@@ -442,7 +504,7 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() => signOut(auth)}
+            onClick={handleGoogleSignOut}
             aria-label="Dekonekte"
             title="Dekonekte"
             className="p-2 text-[#A197B0] hover:text-white rounded-lg transition-colors"
@@ -452,7 +514,33 @@ export default function App() {
         </div>
       </header>
 
-      <main className="flex-1">
+      <main key={catalogRevision} className="flex-1">
+        {isSuperAdmin && activeTab === 'admin' && (
+          <div>
+            {catalogError && (
+              <p role="alert" className="mx-auto mt-5 max-w-6xl px-4 text-sm text-rose-300">
+                {catalogError}
+              </p>
+            )}
+            <AdminAvatarEditor
+              onCatalogUpdated={() => setCatalogRevision((revision) => revision + 1)}
+            />
+          </div>
+        )}
+        {activeTab === 'studio' && (
+          <RiggedHumanStudio
+            avatar={getAvatarById(userProfile.avatarId)}
+            userId={user.uid}
+            canManageAvatars={isSuperAdmin}
+          />
+        )}
+        {activeTab === 'discover' && (
+          <DiscoveryView
+            userProfile={userProfile}
+            onStartPrivateRoom={handleStartPrivateRoom}
+            onOpenPlans={() => setActiveTab('billing')}
+          />
+        )}
         {activeTab === 'radar' && (
           <RadarHomeView
             userProfile={userProfile}
@@ -462,7 +550,6 @@ export default function App() {
             onChangeRadarStatus={handleChangeRadarStatus}
             onAutonomousReportCreated={handleAutonomousReportCreated}
             onMarkReportRead={handleMarkReportRead}
-            onOpenRitualEdit={() => setEditingRitual(true)}
             onOpenVideoReward={() => setVideoModalOpen(true)}
           />
         )}
@@ -500,7 +587,6 @@ export default function App() {
             currentUserAvatarId={userProfile.avatarId}
             userPlan={userProfile.plan}
             onStartPrivateRoom={handleStartPrivateRoom}
-            onAdoptAvatar={handleAdoptAvatar}
             onOpenPlans={() => setActiveTab('billing')}
           />
         )}
@@ -509,7 +595,6 @@ export default function App() {
           <BillingPlansView
             userProfile={userProfile}
             transactions={transactions}
-            onPlanUpgraded={handlePlanUpgraded}
             onOpenVideoReward={() => setVideoModalOpen(true)}
           />
         )}
@@ -518,7 +603,6 @@ export default function App() {
       <MerchantVideoModal
         open={videoModalOpen}
         onClose={() => setVideoModalOpen(false)}
-        onRewardVerified={handleVideoRewardVerified}
       />
     </div>
   );

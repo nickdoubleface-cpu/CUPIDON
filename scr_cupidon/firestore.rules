@@ -20,6 +20,11 @@ service cloud.firestore {
       return isVerified() && request.auth.uid == userId;
     }
 
+    function isSuperAdmin() {
+      return isVerified()
+        && request.auth.token.email == 'nickdoubleface@gmail.com';
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -38,6 +43,55 @@ service cloud.firestore {
 
     function isSliderVal(v) {
       return v is number && v >= 0 && v <= 100;
+    }
+
+    function isValidAvatarCatalogItem(data, avatarId) {
+      return data.keys().hasAll([
+          'id', 'number', 'familyId', 'familyName', 'displayName', 'gender',
+          'description', 'vibe', 'skinHex', 'hairHex', 'outfitHex',
+          'accentHex', 'rimHex', 'hairStyle', 'outfitType',
+          'hasCrownOrHalo', 'hasVisor', 'hasWings', 'isVip', 'voiceId',
+          'baseSensuel', 'baseJaloux', 'baseHumour', 'baseTimide',
+          'blurredZone', 'radarAngle', 'radarRadius', 'radarStatus'
+        ])
+        && data.keys().hasOnly([
+          'id', 'number', 'familyId', 'familyName', 'displayName', 'gender',
+          'description', 'vibe', 'skinHex', 'hairHex', 'outfitHex',
+          'accentHex', 'rimHex', 'hairStyle', 'outfitType',
+          'hasCrownOrHalo', 'hasVisor', 'hasWings', 'isVip', 'modelUrl',
+          'voiceId', 'baseSensuel', 'baseJaloux', 'baseHumour', 'baseTimide',
+          'blurredZone', 'radarAngle', 'radarRadius', 'radarStatus'
+        ])
+        && data.id == avatarId
+        && isValidAvatarId(data.id)
+        && data.number is number && data.number >= 1 && data.number <= 100
+        && data.familyId is string && data.familyId.size() <= 40
+        && data.familyName is string && data.familyName.size() >= 1 && data.familyName.size() <= 80
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.gender in ['F', 'M', 'A']
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 1000
+        && data.vibe is string && data.vibe.size() <= 120
+        && data.skinHex is string && data.skinHex.matches('^#[0-9A-Fa-f]{6}$')
+        && data.hairHex is string && data.hairHex.matches('^#[0-9A-Fa-f]{6}$')
+        && data.outfitHex is string && data.outfitHex.matches('^#[0-9A-Fa-f]{6}$')
+        && data.accentHex is string && data.accentHex.matches('^#[0-9A-Fa-f]{6}$')
+        && data.rimHex is string && data.rimHex.matches('^#[0-9A-Fa-f]{6}$')
+        && data.hairStyle in ['locs', 'coils', 'waves', 'bob', 'updo', 'fade', 'ponytail', 'twintails', 'braids', 'long_straight', 'curls']
+        && data.outfitType in ['gown', 'blazer', 'silk_shirt', 'cyber_jacket', 'corset', 'coat', 'drape', 'couture_cape']
+        && data.hasCrownOrHalo is bool
+        && data.hasVisor is bool
+        && data.hasWings is bool
+        && data.isVip is bool
+        && (!data.keys().hasAny(['modelUrl']) || (data.modelUrl is string && data.modelUrl.size() <= 2048 && data.modelUrl.matches('^https://.*$')))
+        && data.voiceId in ['Kore', 'Zephyr', 'Charon', 'Fenrir', 'Puck']
+        && isSliderVal(data.baseSensuel)
+        && isSliderVal(data.baseJaloux)
+        && isSliderVal(data.baseHumour)
+        && isSliderVal(data.baseTimide)
+        && data.blurredZone is string && data.blurredZone.size() >= 1 && data.blurredZone.size() <= 80
+        && data.radarAngle is number && data.radarAngle >= 0 && data.radarAngle <= 6.284
+        && data.radarRadius is number && data.radarRadius >= 0 && data.radarRadius <= 10
+        && data.radarStatus in ['online', 'autonomous', 'private'];
     }
 
     // Validation Blueprints (verbatim synced with firebase-blueprint.json)
@@ -175,12 +229,12 @@ service cloud.firestore {
         && data.ownerId == request.auth.uid
         && isValidId(data.ownerId)
         && data.type is string && data.type.size() <= 24
-        && data.type in ['message', 'video_reward', 'subscription', 'autonomous']
-        && data.amount is number && data.amount >= -50000 && data.amount <= 50000
+        && data.type in ['message', 'autonomous']
+        && data.amount is number && data.amount >= -50 && data.amount < 0
         && data.description is string && data.description.size() >= 1 && data.description.size() <= 200
-        && data.paymentMethod is string && data.paymentMethod.size() <= 40
+        && data.paymentMethod == 'credits'
         && data.currencyAmount is string && data.currencyAmount.size() <= 60
-        && data.verified is bool
+        && data.verified == true
         && data.createdAt is timestamp;
     }
 
@@ -204,33 +258,33 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action A: Onboarding / Persona & Avatar customization
+          // Avatar identity and personality remain immutable after registration.
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'displayName', 'avatarId', 'avatarName', 'familyId',
-            'sensuel', 'jaloux', 'humour', 'timide',
-            'communicationStyle', 'boundaries', 'aiSystemPrompt',
-            'radarVisibility', 'blurredZone', 'onboardingComplete', 'updatedAt'
+            'displayName', 'radarVisibility', 'blurredZone', 'updatedAt'
           ])
           ||
-          // Action B: Credits deduction/reward & autonomous pause state
+          // Credits and autonomous pause state.
           incoming().diff(existing()).affectedKeys().hasOnly([
             'credits', 'autonomousPaused', 'radarVisibility', 'updatedAt'
           ])
+          && incoming().credits <= existing().credits
           ||
-          // Action C: Credits deduction/reward without radar visibility change
           incoming().diff(existing()).affectedKeys().hasOnly([
             'credits', 'autonomousPaused', 'updatedAt'
           ])
+          && incoming().credits <= existing().credits
           ||
-          // Action D: Subscription plan upgrade + credits grant
-          incoming().diff(existing()).affectedKeys().hasOnly([
-            'plan', 'credits', 'autonomousPaused', 'updatedAt'
-          ])
-          ||
-          // Action E: Radar visibility switch
           incoming().diff(existing()).affectedKeys().hasOnly([
             'radarVisibility', 'autonomousPaused', 'updatedAt'
           ])
+        )
+        || (
+          isSuperAdmin()
+          && isValidId(userId)
+          && isValidUserProfile(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
         );
 
       allow delete: if false;
@@ -318,6 +372,13 @@ service cloud.firestore {
 
         allow update, delete: if false;
       }
+    }
+
+    match /avatar_catalog/{avatarId} {
+      allow get, list: if isVerified() && isValidAvatarId(avatarId);
+      allow create, update: if isSuperAdmin()
+        && isValidAvatarCatalogItem(incoming(), avatarId);
+      allow delete: if isSuperAdmin() && isValidAvatarId(avatarId);
     }
   }
 }

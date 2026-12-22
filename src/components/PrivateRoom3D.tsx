@@ -67,6 +67,11 @@ export default function PrivateRoom3D({
   const [emotion, setEmotion] = useState(room.lastEmotion || 'sensuel');
   const [expression, setExpression] = useState('soft_smile');
   const [gesture, setGesture] = useState('subtle_sway');
+  const [gazeDirection, setGazeDirection] = useState<
+    'camera' | 'soft_left' | 'soft_right' | 'down'
+  >('camera');
+  const [expressionIntensity, setExpressionIntensity] = useState(0.65);
+  const [breathingRate, setBreathingRate] = useState(1);
   const [proximity, setProximity] = useState<ProximityLevel>(room.proximity || 'mid');
   const [jealousyLevel, setJealousyLevel] = useState(room.jealousyLevel ?? 18);
 
@@ -79,6 +84,9 @@ export default function PrivateRoom3D({
     setEmotion(room.lastEmotion || 'sensuel');
     setProximity(room.proximity || 'mid');
     setJealousyLevel(room.jealousyLevel ?? 18);
+    setGazeDirection('camera');
+    setExpressionIntensity(0.65);
+    setBreathingRate(1);
     listRoomMessages(uid, room.id)
       .then((list) => {
         if (!active) return;
@@ -212,6 +220,9 @@ export default function PrivateRoom3D({
       setEmotion(nextEmotion);
       setExpression(aiReply.avatar_3d_action.expression);
       setGesture(aiReply.avatar_3d_action.gesture);
+      setGazeDirection(aiReply.avatar_3d_action.gaze_direction);
+      setExpressionIntensity(aiReply.avatar_3d_action.expression_intensity);
+      setBreathingRate(aiReply.avatar_3d_action.breathing_rate);
       setProximity(nextProximity);
       setJealousyLevel(nextJealousy);
       setLastAiJson(aiReply);
@@ -306,6 +317,9 @@ export default function PrivateRoom3D({
           gesture={gesture}
           proximity={proximity}
           jealousyLevel={jealousyLevel}
+          gazeDirection={gazeDirection}
+          expressionIntensity={expressionIntensity}
+          breathingRate={breathingRate}
           sensuel={contactAvatar.baseSensuel}
           humour={contactAvatar.baseHumour}
           timide={contactAvatar.baseTimide}

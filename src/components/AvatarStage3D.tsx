@@ -14,6 +14,9 @@ export interface AvatarStage3DProps {
   sensuel?: number;
   humour?: number;
   timide?: number;
+  gazeDirection?: 'camera' | 'soft_left' | 'soft_right' | 'down';
+  expressionIntensity?: number;
+  breathingRate?: number;
   isSpeaking?: boolean;
   portraitFocus?: boolean;
   interactiveOrbit?: boolean;
@@ -59,12 +62,23 @@ function getEmotionRimHex(emotion: string, jealousyLevel: number, fallbackHex: s
 interface RigHandles {
   root: THREE.Group;
   upperBody: THREE.Group;
-  headGroup: THREE.Group;
+  pelvisBone: THREE.Bone;
+  thighBones: THREE.Bone[];
+  shinBones: THREE.Bone[];
+  spineBone: THREE.Bone;
+  chestBone: THREE.Bone;
+  headGroup: THREE.Bone;
+  armBones: THREE.Bone[];
+  forearmBones: THREE.Bone[];
+  handBones: THREE.Bone[];
+  skeleton: THREE.Skeleton;
   leftBrow: THREE.Mesh;
   rightBrow: THREE.Mesh;
   mouthMesh: THREE.Mesh;
   haloMesh: THREE.Mesh | null;
   ringMesh: THREE.Mesh;
+  eyeBlinkGroups: THREE.Group[];
+  eyeGazeGroups: THREE.Group[];
   particles: THREE.InstancedMesh;
   particleData: { radius: number; speed: number; yBase: number; phase: number; scale: number }[];
   disposables: { dispose: () => void }[];
@@ -86,6 +100,36 @@ function createContactShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function createSkinDetailTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Unable to create the avatar skin detail texture.');
+
+  const image = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const index = (y * size + x) * 4;
+      const noise = ((x * 17 + y * 31 + x * y * 7) % 29) - 14;
+      const value = 128 + noise;
+      image.data[index] = value;
+      image.data[index + 1] = value;
+      image.data[index + 2] = value;
+      image.data[index + 3] = 255;
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(2, 2);
+  texture.colorSpace = THREE.NoColorSpace;
+  return texture;
+}
+
 function buildSculptedAvatar(avatar: AvatarSpec, isSoftwareGl: boolean): RigHandles {
   const disposables: { dispose: () => void }[] = [];
   const track = <T extends { dispose: () => void }>(item: T): T => {
@@ -97,18 +141,56 @@ function buildSculptedAvatar(avatar: AvatarSpec, isSoftwareGl: boolean): RigHand
   const upperBody = new THREE.Group();
   upperBody.position.set(0, 0.96, 0);
   root.add(upperBody);
+  const pelvisBone = new THREE.Bone();
+  pelvisBone.name = 'Hips';
+  pelvisBone.position.y = -0.12;
+  upperBody.add(pelvisBone);
+  const thighBones: THREE.Bone[] = [];
+  const shinBones: THREE.Bone[] = [];
+  [-1, 1].forEach((side) => {
+    const thigh = new THREE.Bone();
+    thigh.name = side < 0 ? 'LeftUpperLeg' : 'RightUpperLeg';
+    thigh.position.set(side * 0.14, 0, 0);
+    pelvisBone.add(thigh);
+    thighBones.push(thigh);
+
+    const shin = new THREE.Bone();
+    shin.name = side < 0 ? 'LeftLowerLeg' : 'RightLowerLeg';
+    shin.position.y = -0.42;
+    thigh.add(shin);
+    shinBones.push(shin);
+  });
+  const spineBone = new THREE.Bone();
+  spineBone.name = 'Spine';
+  spineBone.position.y = 0.12;
+  pelvisBone.add(spineBone);
+  const chestBone = new THREE.Bone();
+  chestBone.name = 'Chest';
+  chestBone.position.y = 0.36;
+  spineBone.add(chestBone);
+  const neckBone = new THREE.Bone();
+  neckBone.name = 'Neck';
+  neckBone.position.y = 0.37;
+  chestBone.add(neckBone);
+  const headGroup = new THREE.Bone();
+  headGroup.name = 'Head';
+  headGroup.position.set(0, 0.23, 0.02);
+  neckBone.add(headGroup);
 
   // Materials with clear roughness & metalness contrast (>= 0.25 delta)
+  const skinDetailMap = track(createSkinDetailTexture());
   const skinMat = track(
     new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(avatar.skinHex),
-      roughness: 0.44,
+      roughness: 0.52,
       metalness: 0.02,
-      sheen: 0.35,
-      sheenRoughness: 0.6,
+      bumpMap: skinDetailMap,
+      bumpScale: 0.012,
+      sheen: 0.22,
+      sheenRoughness: 0.78,
       sheenColor: new THREE.Color(avatar.rimHex).lerp(new THREE.Color('#ffffff'), 0.5),
-      clearcoat: 0.12,
-      clearcoatRoughness: 0.55,
+      clearcoat: 0.06,
+      clearcoatRoughness: 0.72,
     }),
   );
 
@@ -209,7 +291,31 @@ function buildSculptedAvatar(avatar: AvatarSpec, isSoftwareGl: boolean): RigHand
         new THREE.Vector2(0.2, 0.96),
       ];
   const lowerGeo = track(new THREE.LatheGeometry(lathePoints, 32));
-  const lowerMesh = new THREE.Mesh(lowerGeo, outfitMat);
+  const lowerPositions = lowerGeo.attributes.position;
+  const lowerSkinIndices: number[] = [];
+  const lowerSkinWeights: number[] = [];
+  for (let i = 0; i < lowerPositions.count; i++) {
+    const y = lowerPositions.getY(i);
+    if (isMasc) {
+      const side = lowerPositions.getX(i) < 0 ? 0 : 1;
+      const legWeight = THREE.MathUtils.clamp((0.9 - y) / 0.4, 0, 0.9);
+      const shinWeight = THREE.MathUtils.clamp((0.5 - y) / 0.18, 0, 1);
+      lowerSkinIndices.push(0, 1 + side, 3 + side, 0);
+      lowerSkinWeights.push(
+        1 - legWeight,
+        legWeight * (1 - shinWeight),
+        legWeight * shinWeight,
+        0,
+      );
+    } else {
+      const spineWeight = THREE.MathUtils.clamp((y - 0.32) / 0.62, 0, 0.85);
+      lowerSkinIndices.push(0, 5, 0, 0);
+      lowerSkinWeights.push(1 - spineWeight, spineWeight, 0, 0);
+    }
+  }
+  lowerGeo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(lowerSkinIndices, 4));
+  lowerGeo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(lowerSkinWeights, 4));
+  const lowerMesh = new THREE.SkinnedMesh(lowerGeo, outfitMat);
   lowerMesh.castShadow = !isSoftwareGl;
   lowerMesh.receiveShadow = true;
   root.add(lowerMesh);
@@ -231,25 +337,65 @@ function buildSculptedAvatar(avatar: AvatarSpec, isSoftwareGl: boolean): RigHand
         new THREE.Vector2(0.095, 0.67),
       ];
   const torsoGeo = track(new THREE.LatheGeometry(torsoPts, 32));
-  const torsoMesh = new THREE.Mesh(torsoGeo, outfitMat);
+  const torsoPositions = torsoGeo.attributes.position;
+  const skinIndices: number[] = [];
+  const skinWeights: number[] = [];
+  for (let i = 0; i < torsoPositions.count; i++) {
+    const chestWeight = THREE.MathUtils.clamp((torsoPositions.getY(i) - 0.12) / 0.58, 0, 0.88);
+    skinIndices.push(5, 6, 0, 0);
+    skinWeights.push(1 - chestWeight, chestWeight, 0, 0);
+  }
+  torsoGeo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
+  torsoGeo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
+  const torsoMesh = new THREE.SkinnedMesh(torsoGeo, outfitMat);
   torsoMesh.castShadow = !isSoftwareGl;
   upperBody.add(torsoMesh);
 
   // Sculpted shoulder caps & arms silhouette
   const shoulderOffset = isMasc ? 0.34 : 0.26;
   const shoulderGeo = track(new THREE.SphereGeometry(isMasc ? 0.125 : 0.098, 20, 16));
-  const armGeo = track(new THREE.CapsuleGeometry(isMasc ? 0.072 : 0.056, 0.42, 8, 16));
+  const armRadius = isMasc ? 0.072 : 0.056;
+  const upperArmGeo = track(new THREE.CapsuleGeometry(armRadius, 0.16, 8, 16));
+  const forearmGeo = track(new THREE.CapsuleGeometry(armRadius * 0.9, 0.16, 8, 16));
+  const handGeo = track(new THREE.SphereGeometry(0.055, 18, 14));
   const isBareShoulder = avatar.outfitType === 'gown' || avatar.outfitType === 'corset';
+  const armBones: THREE.Bone[] = [];
+  const forearmBones: THREE.Bone[] = [];
+  const handBones: THREE.Bone[] = [];
 
   [-1, 1].forEach((side) => {
-    const sh = new THREE.Mesh(shoulderGeo, isBareShoulder ? skinMat : outfitMat);
-    sh.position.set(side * shoulderOffset, 0.52, 0);
-    upperBody.add(sh);
+    const upperArmBone = new THREE.Bone();
+    upperArmBone.name = side < 0 ? 'LeftUpperArm' : 'RightUpperArm';
+    upperArmBone.position.set(side * shoulderOffset, 0.16, 0);
+    chestBone.add(upperArmBone);
+    armBones.push(upperArmBone);
 
-    const arm = new THREE.Mesh(armGeo, isBareShoulder ? skinMat : outfitMat);
-    arm.position.set(side * (shoulderOffset + 0.05), 0.25, 0.02);
-    arm.rotation.z = side * -0.14;
-    upperBody.add(arm);
+    const sh = new THREE.Mesh(shoulderGeo, isBareShoulder ? skinMat : outfitMat);
+    upperArmBone.add(sh);
+
+    const upperArm = new THREE.Mesh(upperArmGeo, isBareShoulder ? skinMat : outfitMat);
+    upperArm.position.set(side * 0.05, -0.12, 0.02);
+    upperArm.rotation.z = side * -0.14;
+    upperArmBone.add(upperArm);
+
+    const forearmBone = new THREE.Bone();
+    forearmBone.name = side < 0 ? 'LeftForearm' : 'RightForearm';
+    forearmBone.position.set(0, -0.24, 0.02);
+    upperArmBone.add(forearmBone);
+    forearmBones.push(forearmBone);
+    const forearm = new THREE.Mesh(forearmGeo, isBareShoulder ? skinMat : outfitMat);
+    forearm.position.y = -0.12;
+    forearmBone.add(forearm);
+
+    const handBone = new THREE.Bone();
+    handBone.name = side < 0 ? 'LeftHand' : 'RightHand';
+    handBone.position.y = -0.24;
+    forearmBone.add(handBone);
+    handBones.push(handBone);
+    const hand = new THREE.Mesh(handGeo, skinMat);
+    hand.scale.set(0.8, 1.25, 0.72);
+    hand.position.y = -0.035;
+    handBone.add(hand);
   });
 
   // Couture lapels / collar / cape accent
@@ -307,12 +453,7 @@ function buildSculptedAvatar(avatar: AvatarSpec, isSoftwareGl: boolean): RigHand
   // 4. Neck & Head Group
   const neckGeo = track(new THREE.CylinderGeometry(0.088, 0.105, 0.22, 24));
   const neckMesh = new THREE.Mesh(neckGeo, skinMat);
-  neckMesh.position.set(0, 0.73, 0);
-  upperBody.add(neckMesh);
-
-  const headGroup = new THREE.Group();
-  headGroup.position.set(0, 0.96, 0.02);
-  upperBody.add(headGroup);
+  neckBone.add(neckMesh);
 
   // Sculpted stylized haute-couture head
   const headGeo = track(new THREE.SphereGeometry(0.225, 32, 28));
@@ -339,17 +480,58 @@ function buildSculptedAvatar(avatar: AvatarSpec, isSoftwareGl: boolean): RigHand
     }),
   );
   const eyeGeo = track(new THREE.SphereGeometry(0.032, 16, 14));
-  const irisGeo = track(new THREE.SphereGeometry(0.018, 14, 12));
+  const irisGeo = track(new THREE.SphereGeometry(0.018, 18, 14));
+  const pupilGeo = track(new THREE.SphereGeometry(0.008, 14, 12));
+  const catchlightGeo = track(new THREE.SphereGeometry(0.0045, 10, 8));
+  const pupilMat = track(
+    new THREE.MeshStandardMaterial({ color: '#100B0A', roughness: 0.12 }),
+  );
+  const catchlightMat = track(
+    new THREE.MeshBasicMaterial({ color: '#FFF9F2', toneMapped: false }),
+  );
+  const corneaMat = track(
+    new THREE.MeshPhysicalMaterial({
+      color: '#FFFFFF',
+      roughness: 0.025,
+      metalness: 0,
+      clearcoat: 1,
+      clearcoatRoughness: 0.02,
+      transparent: true,
+      opacity: 0.12,
+    }),
+  );
+  const eyeBlinkGroups: THREE.Group[] = [];
+  const eyeGazeGroups: THREE.Group[] = [];
 
   [-1, 1].forEach((side) => {
+    const blinkGroup = new THREE.Group();
+    blinkGroup.position.set(side * 0.078, 0.032, 0.188);
+    headGroup.add(blinkGroup);
+    eyeBlinkGroups.push(blinkGroup);
+
     const eye = new THREE.Mesh(eyeGeo, scleraMat);
     eye.scale.set(1.15, 0.78, 0.65);
-    eye.position.set(side * 0.078, 0.032, 0.188);
-    headGroup.add(eye);
+    blinkGroup.add(eye);
 
+    const gazeGroup = new THREE.Group();
+    blinkGroup.add(gazeGroup);
+    eyeGazeGroups.push(gazeGroup);
     const iris = new THREE.Mesh(irisGeo, irisMat);
-    iris.position.set(side * 0.078, 0.032, 0.205);
-    headGroup.add(iris);
+    iris.position.z = 0.017;
+    gazeGroup.add(iris);
+
+    const pupil = new THREE.Mesh(pupilGeo, pupilMat);
+    pupil.position.z = 0.032;
+    gazeGroup.add(pupil);
+
+    const catchlight = new THREE.Mesh(catchlightGeo, catchlightMat);
+    catchlight.position.set(-0.005, 0.006, 0.038);
+    gazeGroup.add(catchlight);
+
+    const cornea = new THREE.Mesh(irisGeo, corneaMat);
+    cornea.scale.set(1.45, 1.45, 0.62);
+    cornea.position.z = 0.021;
+    gazeGroup.add(cornea);
   });
 
   // Animated eyebrows
@@ -513,15 +695,49 @@ function buildSculptedAvatar(avatar: AvatarSpec, isSoftwareGl: boolean): RigHand
   }
   root.add(particles);
 
+  root.updateMatrixWorld(true);
+  const skeleton = new THREE.Skeleton([
+    pelvisBone,
+    ...thighBones,
+    ...shinBones,
+    spineBone,
+    chestBone,
+    neckBone,
+    headGroup,
+    ...armBones,
+    ...forearmBones,
+    ...handBones,
+  ]);
+  torsoMesh.bind(skeleton);
+  lowerMesh.bind(skeleton);
+
+  root.traverse((object) => {
+    if (object instanceof THREE.Mesh && object !== particles && object !== shadowPlane) {
+      object.castShadow = !isSoftwareGl;
+      object.receiveShadow = !isSoftwareGl;
+    }
+  });
+
   return {
     root,
     upperBody,
+    pelvisBone,
+    thighBones,
+    shinBones,
+    spineBone,
+    chestBone,
     headGroup,
+    armBones,
+    forearmBones,
+    handBones,
+    skeleton,
     leftBrow,
     rightBrow,
     mouthMesh,
     haloMesh,
     ringMesh,
+    eyeBlinkGroups,
+    eyeGazeGroups,
     particles,
     particleData,
     disposables,
@@ -538,6 +754,9 @@ export default function AvatarStage3D({
   sensuel = 70,
   humour = 60,
   timide = 25,
+  gazeDirection = 'camera',
+  expressionIntensity = 0.65,
+  breathingRate = 1,
   isSpeaking = false,
   portraitFocus = false,
   interactiveOrbit = true,
@@ -556,6 +775,9 @@ export default function AvatarStage3D({
     sensuel,
     humour,
     timide,
+    gazeDirection,
+    expressionIntensity,
+    breathingRate,
     isSpeaking,
     portraitFocus,
     avatar,
@@ -570,6 +792,9 @@ export default function AvatarStage3D({
     sensuel,
     humour,
     timide,
+    gazeDirection,
+    expressionIntensity,
+    breathingRate,
     isSpeaking,
     portraitFocus,
     avatar,
@@ -603,7 +828,7 @@ export default function AvatarStage3D({
 
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
+    renderer.toneMappingExposure = 1.05;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -657,9 +882,16 @@ export default function AvatarStage3D({
     const keyLight = new THREE.DirectionalLight('#FFE4CC', 1.85);
     keyLight.position.set(2.4, 3.6, 3.2);
     keyLight.castShadow = !isSoftwareGl;
-    keyLight.shadow.mapSize.set(1024, 1024);
-    keyLight.shadow.bias = -0.0005;
-    keyLight.shadow.normalBias = 0.02;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.camera.near = 0.5;
+    keyLight.shadow.camera.far = 12;
+    keyLight.shadow.camera.left = -3;
+    keyLight.shadow.camera.right = 3;
+    keyLight.shadow.camera.top = 4;
+    keyLight.shadow.camera.bottom = -1;
+    keyLight.shadow.bias = -0.00015;
+    keyLight.shadow.normalBias = 0.035;
+    keyLight.shadow.radius = 4;
     scene.add(keyLight);
 
     // Dynamic emotion rim light (changes color smoothly by emotion!)
@@ -678,10 +910,12 @@ export default function AvatarStage3D({
 
     // Subtle atmospheric obsidian stage floor
     const floorGeo = new THREE.CircleGeometry(6, 48);
-    const floorMat = new THREE.MeshStandardMaterial({
+    const floorMat = new THREE.MeshPhysicalMaterial({
       color: '#0C0916',
-      roughness: 0.42,
-      metalness: 0.35,
+      roughness: 0.34,
+      metalness: 0.22,
+      clearcoat: 0.35,
+      clearcoatRoughness: 0.28,
     });
     const floor = new THREE.Mesh(floorGeo, floorMat);
     floor.rotation.x = -Math.PI / 2;
@@ -694,6 +928,7 @@ export default function AvatarStage3D({
     const disposeRig = (target: RigHandles) => {
       scene.remove(target.root);
       target.disposables.forEach((d) => d.dispose());
+      target.skeleton.dispose();
     };
 
     sceneControllerRef.current = {
@@ -721,6 +956,8 @@ export default function AvatarStage3D({
     const clock = new THREE.Clock();
     let frameId = 0;
     let disposed = false;
+    let nextBlinkTime = 2.4 + Math.random() * 2.8;
+    let blinkStartedAt = Number.NEGATIVE_INFINITY;
 
     function afterDraw(cb: () => void) {
       const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -744,6 +981,8 @@ export default function AvatarStage3D({
       const dt = Math.min(clock.getDelta(), 0.05);
       const t = clock.getElapsedTime();
       const s = stateRef.current;
+      const faceIntensity = THREE.MathUtils.clamp(s.expressionIntensity, 0, 1);
+      const breathRate = THREE.MathUtils.clamp(s.breathingRate, 0.7, 1.3);
 
       // 1. Dynamic rim light color interpolation based on emotion & jealousy
       const targetRimHex = getEmotionRimHex(s.emotion, s.jealousyLevel, s.avatar.rimHex);
@@ -777,8 +1016,34 @@ export default function AvatarStage3D({
       controls.update();
 
       // 3. Live posture, sliders & gesture choreography
-      const breath = Math.sin(t * 1.9) * 0.012;
+      const breath = Math.sin(t * 1.9 * breathRate) * 0.014;
       rig.upperBody.position.y = 0.96 + breath;
+      rig.upperBody.scale.y = 1 + Math.max(0, Math.sin(t * 1.9 * breathRate)) * 0.004;
+
+      if (t >= nextBlinkTime) {
+        blinkStartedAt = t;
+        nextBlinkTime = t + 2.8 + Math.random() * 3.6;
+      }
+      const blinkProgress = (t - blinkStartedAt) / 0.16;
+      const blinkAmount =
+        blinkProgress >= 0 && blinkProgress <= 1
+          ? Math.sin(Math.PI * blinkProgress)
+          : 0;
+      rig.eyeBlinkGroups.forEach((eye) => {
+        eye.scale.y = 1 - blinkAmount * 0.88;
+      });
+
+      const gazeX =
+        s.gazeDirection === 'soft_left'
+          ? -0.009
+          : s.gazeDirection === 'soft_right'
+            ? 0.009
+            : 0;
+      const gazeY = s.gazeDirection === 'down' ? -0.006 : 0;
+      rig.eyeGazeGroups.forEach((eye) => {
+        eye.position.x = THREE.MathUtils.damp(eye.position.x, gazeX, 7, dt);
+        eye.position.y = THREE.MathUtils.damp(eye.position.y, gazeY, 7, dt);
+      });
 
       // Sensuel / Timide / Jaloux / Humour live posture
       const shyTurn = ((s.timide - 40) / 100) * 0.28;
@@ -801,6 +1066,58 @@ export default function AvatarStage3D({
             ? -0.08
             : sensualLean;
       rig.upperBody.rotation.x = THREE.MathUtils.damp(rig.upperBody.rotation.x, targetLeanX, 4.2, dt);
+      rig.pelvisBone.rotation.x = THREE.MathUtils.damp(
+        rig.pelvisBone.rotation.x,
+        targetLeanX * 0.05,
+        3.8,
+        dt,
+      );
+      rig.thighBones.forEach((thigh, index) => {
+        const side = index === 0 ? -1 : 1;
+        const sway = Math.sin(t * 0.9 + index * 0.3) * 0.012;
+        thigh.rotation.z = THREE.MathUtils.damp(thigh.rotation.z, side * sway, 2.8, dt);
+        rig.shinBones[index].rotation.z = THREE.MathUtils.damp(
+          rig.shinBones[index].rotation.z,
+          -side * sway * 0.55,
+          2.8,
+          dt,
+        );
+      });
+      rig.spineBone.rotation.x = THREE.MathUtils.damp(
+        rig.spineBone.rotation.x,
+        targetLeanX * 0.18,
+        4.2,
+        dt,
+      );
+      rig.chestBone.rotation.x = THREE.MathUtils.damp(
+        rig.chestBone.rotation.x,
+        Math.sin(t * 1.9 * breathRate) * 0.008,
+        5,
+        dt,
+      );
+      const armLift =
+        s.gesture === 'graceful_flourish'
+          ? 0.2 + Math.sin(t * 2.2) * 0.06
+          : s.gesture === 'lean_in'
+            ? 0.055
+            : 0;
+      rig.armBones.forEach((arm, index) => {
+        const side = index === 0 ? -1 : 1;
+        const targetRotation = index === 1 ? -armLift : armLift * 0.22;
+        arm.rotation.z = THREE.MathUtils.damp(arm.rotation.z, targetRotation, 3.2, dt);
+        rig.forearmBones[index].rotation.z = THREE.MathUtils.damp(
+          rig.forearmBones[index].rotation.z,
+          side * (armLift > 0 ? -0.12 : -0.035),
+          3.2,
+          dt,
+        );
+        rig.handBones[index].rotation.z = THREE.MathUtils.damp(
+          rig.handBones[index].rotation.z,
+          side * (armLift > 0 ? 0.08 : 0),
+          4,
+          dt,
+        );
+      });
 
       // Head tilt & nod
       const targetHeadZ =
@@ -827,7 +1144,9 @@ export default function AvatarStage3D({
 
       // Eyebrows react to jealousy & expression
       const isJealous = s.jealousyLevel >= 60 || s.expression === 'jealous_frown';
-      const browTilt = isJealous ? 0.28 : s.expression === 'shy_blush' ? -0.15 : 0.04;
+      const browTilt =
+        (isJealous ? 0.28 : s.expression === 'shy_blush' ? -0.15 : 0.04) *
+        (0.45 + faceIntensity * 0.55);
       rig.leftBrow.rotation.z = THREE.MathUtils.damp(
         rig.leftBrow.rotation.z,
         Math.PI / 2 - browTilt,
@@ -842,12 +1161,12 @@ export default function AvatarStage3D({
       );
 
       // Mouth / lips animate when TTS is playing or smiling
-      const speakPulse = s.isSpeaking ? 1.0 + Math.abs(Math.sin(t * 14)) * 0.85 : 1.0;
+      const speakPulse = s.isSpeaking ? 1.0 + Math.abs(Math.sin(t * 14 * breathRate)) * 0.38 : 1.0;
       const smileWidth =
         s.expression === 'playful_smirk' || s.expression === 'soft_smile' || s.humour > 70
-          ? 1.18
+          ? 1 + 0.18 * faceIntensity
           : isJealous
-            ? 0.85
+            ? 1 - 0.15 * faceIntensity
             : 1.0;
       rig.mouthMesh.scale.y = THREE.MathUtils.damp(rig.mouthMesh.scale.y, smileWidth, 8, dt);
       rig.mouthMesh.scale.x = THREE.MathUtils.damp(rig.mouthMesh.scale.x, speakPulse, 14, dt);

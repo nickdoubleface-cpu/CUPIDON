@@ -12,6 +12,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import { getAvatarById, getAvatarPersonality } from '../data/avatars';
 import type {
   AutonomousReportDoc,
   CreditTransactionDoc,
@@ -19,7 +20,6 @@ import type {
   ProximityLevel,
   RadarStatus,
   RoomMessageDoc,
-  SubscriptionPlanId,
   UserProfileDoc,
 } from '../types';
 
@@ -36,67 +36,51 @@ export async function getUserProfile(uid: string): Promise<UserProfileDoc | null
   try {
     const snap = await getDoc(doc(db, 'users', uid));
     if (!snap.exists()) return null;
-    return snap.data() as UserProfileDoc;
+    const profile = snap.data() as UserProfileDoc;
+    const avatar = getAvatarById(profile.avatarId);
+    return {
+      ...profile,
+      avatarId: avatar.id,
+      avatarName: avatar.displayName,
+      familyId: avatar.familyId,
+      ...getAvatarPersonality(avatar),
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
   }
 }
 
-export async function createOrSaveOnboardingProfile(
+export async function createOnboardingProfile(
   uid: string,
   payload: Omit<UserProfileDoc, 'uid' | 'createdAt' | 'updatedAt'>,
-  existsAlready: boolean,
 ): Promise<void> {
   const path = `users/${uid}`;
   const cleanAvatarId = /^CUP-(0[0-9]{2}|100)$/.test(payload.avatarId)
     ? payload.avatarId
     : 'CUP-001';
+  const avatar = getAvatarById(cleanAvatarId);
+  const personality = getAvatarPersonality(avatar);
 
   try {
-    if (!existsAlready) {
-      await setDoc(doc(db, 'users', uid), {
-        uid: safeStr(uid, 128),
-        displayName: safeStr(payload.displayName || 'Mèt CUPIDON', 80),
-        avatarId: cleanAvatarId,
-        avatarName: safeStr(payload.avatarName, 80),
-        familyId: safeStr(payload.familyId, 40),
-        sensuel: clampNum(payload.sensuel, 0, 100),
-        jaloux: clampNum(payload.jaloux, 0, 100),
-        humour: clampNum(payload.humour, 0, 100),
-        timide: clampNum(payload.timide, 0, 100),
-        communicationStyle: safeStr(payload.communicationStyle, 60),
-        boundaries: safeStr(payload.boundaries, 280),
-        aiSystemPrompt: safeStr(payload.aiSystemPrompt, 3000),
-        radarVisibility: payload.radarVisibility,
-        blurredZone: safeStr(payload.blurredZone || 'Zòn Pétion-Ville · ~2.1 km', 80),
-        plan: payload.plan,
-        credits: clampNum(Number(payload.credits.toFixed(2)), 0, 500000),
-        autonomousPaused: Boolean(payload.autonomousPaused),
-        onboardingComplete: Boolean(payload.onboardingComplete),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await updateDoc(doc(db, 'users', uid), {
-        displayName: safeStr(payload.displayName || 'Mèt CUPIDON', 80),
-        avatarId: cleanAvatarId,
-        avatarName: safeStr(payload.avatarName, 80),
-        familyId: safeStr(payload.familyId, 40),
-        sensuel: clampNum(payload.sensuel, 0, 100),
-        jaloux: clampNum(payload.jaloux, 0, 100),
-        humour: clampNum(payload.humour, 0, 100),
-        timide: clampNum(payload.timide, 0, 100),
-        communicationStyle: safeStr(payload.communicationStyle, 60),
-        boundaries: safeStr(payload.boundaries, 280),
-        aiSystemPrompt: safeStr(payload.aiSystemPrompt, 3000),
-        radarVisibility: payload.radarVisibility,
-        blurredZone: safeStr(payload.blurredZone || 'Zòn Pétion-Ville · ~2.1 km', 80),
-        onboardingComplete: Boolean(payload.onboardingComplete),
-        updatedAt: serverTimestamp(),
-      });
-    }
+    await setDoc(doc(db, 'users', uid), {
+      uid: safeStr(uid, 128),
+      displayName: safeStr(payload.displayName || 'Mèt CUPIDON', 80),
+      avatarId: avatar.id,
+      avatarName: avatar.displayName,
+      familyId: avatar.familyId,
+      ...personality,
+      aiSystemPrompt: safeStr(payload.aiSystemPrompt, 3000),
+      radarVisibility: payload.radarVisibility,
+      blurredZone: safeStr(payload.blurredZone || 'Zòn Pétion-Ville · ~2.1 km', 80),
+      plan: 'free',
+      credits: clampNum(Number(payload.credits.toFixed(2)), 0, 100),
+      autonomousPaused: Boolean(payload.autonomousPaused),
+      onboardingComplete: Boolean(payload.onboardingComplete),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
   } catch (error) {
-    handleFirestoreError(error, existsAlready ? OperationType.UPDATE : OperationType.CREATE, path);
+    handleFirestoreError(error, OperationType.CREATE, path);
   }
 }
 
@@ -117,25 +101,6 @@ export async function updateUserCreditsAndMode(
       patch.radarVisibility = radarVisibility;
     }
     await updateDoc(doc(db, 'users', uid), patch);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
-}
-
-export async function updateUserPlanAndCredits(
-  uid: string,
-  plan: SubscriptionPlanId,
-  newCredits: number,
-  autonomousPaused: boolean,
-): Promise<void> {
-  const path = `users/${uid}`;
-  try {
-    await updateDoc(doc(db, 'users', uid), {
-      plan,
-      credits: clampNum(Number(newCredits.toFixed(2)), 0, 500000),
-      autonomousPaused: Boolean(autonomousPaused),
-      updatedAt: serverTimestamp(),
-    });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }

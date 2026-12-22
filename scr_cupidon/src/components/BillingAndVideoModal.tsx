@@ -1,24 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import {
   Check,
   CreditCard,
   Crown,
-  Loader2,
   PlayCircle,
   ShieldCheck,
   Smartphone,
   Wallet,
   X,
 } from 'lucide-react';
-import {
-  checkoutPlanApi,
-  startMerchantVideoApi,
-  verifyMerchantVideoApi,
-} from '../services/api';
+import { checkoutPlanApi } from '../services/api';
 import {
   HTG_PER_USD,
   SUBSCRIPTION_PLANS,
-  VIDEO_REWARD_CREDITS,
   type CreditTransactionDoc,
   type PaymentMethodId,
   type SubscriptionPlanId,
@@ -28,13 +22,6 @@ import {
 interface BillingViewProps {
   userProfile: UserProfileDoc;
   transactions: CreditTransactionDoc[];
-  onPlanUpgraded: (
-    planId: SubscriptionPlanId,
-    creditsGranted: number,
-    paymentMethod: string,
-    currencyDisplay: string,
-    reference: string,
-  ) => Promise<void>;
   onOpenVideoReward: () => void;
 }
 
@@ -53,7 +40,6 @@ const PAYMENT_METHODS: {
 export function BillingPlansView({
   userProfile,
   transactions,
-  onPlanUpgraded,
   onOpenVideoReward,
 }: BillingViewProps) {
   const [selectedPlanId, setSelectedPlanId] = useState<SubscriptionPlanId>(
@@ -61,7 +47,6 @@ export function BillingPlansView({
   );
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodId>('moncash');
   const [accountInput, setAccountInput] = useState('');
-  const [processing, setProcessing] = useState(false);
   const [receipt, setReceipt] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -73,7 +58,6 @@ export function BillingPlansView({
 
   const handleCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
-    setProcessing(true);
     setErrorMsg('');
     setReceipt(null);
     try {
@@ -82,21 +66,13 @@ export function BillingPlansView({
         paymentMethod,
         phoneOrWallet: accountInput.trim() || selectedMethod.label,
       });
-      await onPlanUpgraded(
-        res.planId,
-        res.creditsGranted,
-        res.paymentMethod,
-        res.currencyDisplay,
-        res.reference,
-      );
+      if (!res.verified) throw new Error('Peman an poko verifye; plan an pa aktive.');
       setReceipt(
         `Plan ${res.planName} aktive (${res.reference}) · +${res.creditsGranted.toLocaleString('en-US')} kr ajoute nan balans ou.`,
       );
       setAccountInput('');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erè pandan peman an.');
-    } finally {
-      setProcessing(false);
     }
   };
 
@@ -124,10 +100,10 @@ export function BillingPlansView({
         <button
           type="button"
           onClick={onOpenVideoReward}
-          className="inline-flex items-center gap-2 px-5 py-3 bg-[#F5C451] hover:bg-[#e5b33e] text-[#090710] font-semibold text-sm rounded-xl transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-2 px-5 py-3 bg-[#161124] text-[#A197B0] font-semibold text-sm rounded-xl transition-colors whitespace-nowrap shrink-0"
         >
           <PlayCircle className="w-4 h-4" />
-          Gade Videyo Machann (+{VIDEO_REWARD_CREDITS.toFixed(2)} kr)
+          Rekonpans videyo poko aktive
         </button>
       </div>
 
@@ -261,6 +237,10 @@ export function BillingPlansView({
             </span>
           </div>
 
+          <p className="text-xs text-amber-200/90">
+            Peman pa aktive: plan peye ak kredi pa pral konfime jiskaske yon founisè peman verifye a konekte.
+          </p>
+
           {receipt && (
             <div className="text-xs text-[#8EF0B8] bg-[#163626] border border-[#2C6B4B] rounded-lg px-4 py-3">
               {receipt}
@@ -274,20 +254,11 @@ export function BillingPlansView({
 
           <button
             type="submit"
-            disabled={processing}
+            disabled
             className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#FF2E7E] hover:bg-[#e62570] disabled:opacity-60 text-white text-sm font-medium rounded-xl transition-colors"
           >
-            {processing ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                Verifikasyon peman...
-              </>
-            ) : (
-              <>
-                <ShieldCheck className="w-4 h-4" />
-                Konfime {selectedPlan.name} ({selectedPlan.creditsPerMonth.toLocaleString('en-US')} kr)
-              </>
-            )}
+            <ShieldCheck className="w-4 h-4" />
+            Peman poko disponib
           </button>
         </form>
 
@@ -303,7 +274,7 @@ export function BillingPlansView({
           <div className="space-y-2.5 max-h-[320px] overflow-y-auto pr-1">
             {transactions.length === 0 ? (
               <p className="text-sm text-[#A197B0] py-8 text-center">
-                Pa gen tranzaksyon ankò. Voye yon mesaj 3D oswa gade yon videyo machann (+5 kr).
+                Pa gen tranzaksyon ankò. Voye yon mesaj 3D pou kòmanse.
               </p>
             ) : (
               transactions.map((tx) => (
@@ -335,207 +306,50 @@ export function BillingPlansView({
   );
 }
 
-/* ============================================================================
- * Server-Verified Merchant Reward Video Modal (+5.00 kr ONLY at 100% watched)
- * ============================================================================ */
 interface MerchantVideoModalProps {
   open: boolean;
   onClose: () => void;
-  onRewardVerified: (creditsAdded: number, verificationCode: string) => Promise<void>;
 }
 
-const SPONSORS = [
-  {
-    id: 'resort-caribbean',
-    brand: 'Villa Soleil Karayib',
-    headline: 'Refij prive anlè lanmè a — rezèvasyon VIP sèlman.',
-    image: '/src/assets/images/cupidon_sponsor_resort_1797698734221.jpg',
-  },
-  {
-    id: 'parfum-obsidian',
-    brand: 'Maison Minuit Noir',
-    headline: 'Parfen velvet obsidian & lò 24 kara — edisyon limite.',
-    image: '/src/assets/images/cupidon_sponsor_parfum_1797698733285.jpg',
-  },
-];
-
-export function MerchantVideoModal({
-  open,
-  onClose,
-  onRewardVerified,
-}: MerchantVideoModalProps) {
-  const [sponsorIdx, setSponsorIdx] = useState(0);
-  const [sessionId, setSessionId] = useState<string | null>(null);
-  const [durationSec, setDurationSec] = useState(10);
-  const [elapsedSec, setElapsedSec] = useState(0);
-  const [status, setStatus] = useState<'idle' | 'playing' | 'verifying' | 'rewarded' | 'skipped'>(
-    'idle',
-  );
-  const [resultMsg, setResultMsg] = useState('');
-  const timerRef = useRef<number | null>(null);
-
-  const sponsor = SPONSORS[sponsorIdx];
-  const watchedPercent = Math.min(100, Math.round((elapsedSec / durationSec) * 100));
-
-  useEffect(() => {
-    if (!open) {
-      if (timerRef.current) clearInterval(timerRef.current);
-      setStatus('idle');
-      setElapsedSec(0);
-      setSessionId(null);
-      setResultMsg('');
-    }
-  }, [open]);
-
+export function MerchantVideoModal({ open, onClose }: MerchantVideoModalProps) {
   if (!open) return null;
 
-  const startWatch = async () => {
-    setResultMsg('');
-    setElapsedSec(0);
-    setStatus('playing');
-    try {
-      const started = await startMerchantVideoApi(sponsor.id);
-      setSessionId(started.sessionId);
-      setDurationSec(started.durationSec);
-      const startTime = Date.now();
-
-      if (timerRef.current) clearInterval(timerRef.current);
-      timerRef.current = window.setInterval(async () => {
-        const sec = (Date.now() - startTime) / 1000;
-        if (sec >= started.durationSec) {
-          if (timerRef.current) clearInterval(timerRef.current);
-          setElapsedSec(started.durationSec);
-          setStatus('verifying');
-          try {
-            const ver = await verifyMerchantVideoApi(started.sessionId, 100);
-            if (ver.server_verified && ver.reward_credits === VIDEO_REWARD_CREDITS) {
-              await onRewardVerified(ver.reward_credits, ver.verification_code || 'SERVER-OK');
-              setStatus('rewarded');
-              setResultMsg(
-                `Sèvè verifye 100% (${ver.verification_code}) · +${ver.reward_credits.toFixed(2)} kr ajoute nan balans ou!`,
-              );
-              setSponsorIdx((i) => (i + 1) % SPONSORS.length);
-            } else {
-              setStatus('skipped');
-              setResultMsg(ver.reason || 'Verifikasyon sèvè a refize rekonpans lan (0.00 kr).');
-            }
-          } catch {
-            setStatus('skipped');
-            setResultMsg('Erè verifikasyon sèvè.');
-          }
-        } else {
-          setElapsedSec(sec);
-        }
-      }, 150);
-    } catch (err) {
-      setStatus('idle');
-      setResultMsg(err instanceof Error ? err.message : 'Erè demaraj videyo a.');
-    }
-  };
-
-  const handleEarlyClose = async () => {
-    if (timerRef.current) clearInterval(timerRef.current);
-    if (status === 'playing' && sessionId && watchedPercent < 100) {
-      // Strictly report incomplete watch -> server returns 0 kr
-      await verifyMerchantVideoApi(sessionId, watchedPercent).catch(() => {});
-    }
-    onClose();
-  };
-
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-      <div className="max-w-xl w-full bg-[#120E1D] border border-white/15 rounded-2xl overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="merchant-rewards-title"
+        className="w-full max-w-lg space-y-5 rounded-2xl border border-white/15 bg-[#120E1D] p-6"
+      >
+        <div className="flex items-start justify-between gap-4">
           <div>
-            <p className="text-xs text-[#F5C451]">Rekonpans Videyo Machann · Verifye pa Sèvè</p>
-            <h2 className="font-display text-2xl text-white">Gade 100% pou +5.00 kr</h2>
+            <p className="text-xs text-[#F5C451]">Kredi CUPIDON</p>
+            <h2 id="merchant-rewards-title" className="mt-1 font-display text-2xl text-white">
+              Rekonpans videyo poko aktive
+            </h2>
           </div>
           <button
             type="button"
-            onClick={handleEarlyClose}
+            onClick={onClose}
             aria-label="Fèmen"
-            className="p-2 text-[#A197B0] hover:text-white rounded-lg"
+            className="rounded-lg p-2 text-[#A197B0] hover:text-white"
           >
-            <X className="w-5 h-5" />
+            <X className="h-5 w-5" />
           </button>
         </div>
-
-        {/* Luxury Sponsor Commercial Frame */}
-        <div className="relative aspect-video bg-[#090710] overflow-hidden">
-          <img
-            src={sponsor.image}
-            alt={sponsor.brand}
-            referrerPolicy="no-referrer"
-            className={`w-full h-full object-cover transition-transform duration-[10000ms] ease-linear ${
-              status === 'playing' ? 'scale-110' : 'scale-100'
-            }`}
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent" />
-          <div className="absolute bottom-5 left-5 right-5 space-y-2">
-            <p className="text-xs text-[#F5C451]">{sponsor.brand}</p>
-            <p className="font-display text-2xl text-white">{sponsor.headline}</p>
-            {/* Non-skippable progress bar */}
-            <div className="pt-2 space-y-1">
-              <div className="w-full h-1.5 bg-white/20 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-[#F5C451] transition-all duration-150"
-                  style={{ width: `${watchedPercent}%` }}
-                />
-              </div>
-              <div className="flex items-center justify-between text-[11px] font-mono-num text-[#D5CCE0]">
-                <span>{watchedPercent}% gade</span>
-                <span>
-                  {status === 'playing'
-                    ? `${Math.max(0, Math.ceil(durationSec - elapsedSec))}s ki rete (pa sote)`
-                    : status === 'rewarded'
-                      ? 'server_verified: true'
-                      : 'Nenpòt skip/sòti = 0.00 kr'}
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="p-5 space-y-4">
-          {resultMsg && (
-            <div
-              className={`text-xs rounded-lg px-4 py-3 border ${
-                status === 'rewarded'
-                  ? 'bg-[#163626] border-[#2C6B4B] text-[#8EF0B8]'
-                  : 'bg-[#FF2E7E]/15 border-[#FF2E7E]/30 text-[#FF8AA8]'
-              }`}
-            >
-              {resultMsg}
-            </div>
-          )}
-
-          <div className="flex items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={handleEarlyClose}
-              className="px-4 py-2.5 text-xs text-[#A197B0] hover:text-white transition-colors"
-            >
-              {status === 'playing' ? 'Sòti Kounye a (0.00 kr)' : 'Fèmen'}
-            </button>
-
-            {status === 'idle' || status === 'rewarded' || status === 'skipped' ? (
-              <button
-                type="button"
-                onClick={startWatch}
-                className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#F5C451] hover:bg-[#e5b33e] text-[#090710] font-semibold text-sm rounded-xl transition-colors"
-              >
-                <PlayCircle className="w-4 h-4" />
-                {status === 'rewarded' ? 'Gade yon Lòt Videyo (+5 kr)' : 'Kòmanse Videyo a (+5.00 kr)'}
-              </button>
-            ) : (
-              <span className="inline-flex items-center gap-2 text-xs text-[#F5C451]">
-                <Loader2 className="w-4 h-4 animate-spin" />
-                {status === 'verifying' ? 'Verifikasyon sèvè...' : 'Ap gade... pa fèmen fenèt la'}
-              </span>
-            )}
-          </div>
-        </div>
-      </div>
+        <p className="text-sm leading-relaxed text-[#C5BCD3]">
+          Nou poko konekte yon founisè piblisite ki ka verifye videyo yo. Pou pwoteje kont ou,
+          okenn kredi pa ajoute pou kounye a.
+        </p>
+        <button
+          type="button"
+          onClick={onClose}
+          className="w-full rounded-xl bg-[#F5C451] px-4 py-3 text-sm font-semibold text-[#090710]"
+        >
+          Fèmen
+        </button>
+      </section>
     </div>
   );
 }

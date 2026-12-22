@@ -342,7 +342,7 @@ function familyTraits(familyId: string): {
   }
 }
 
-export const AVATAR_CATALOG: AvatarSpec[] = RAW_CATALOG.map((entry, idx) => {
+const BASE_AVATAR_CATALOG: AvatarSpec[] = RAW_CATALOG.map((entry, idx) => {
   const family = AVATAR_FAMILIES.find((f) => f.id === entry.familyId)!;
   const gender = inferGender(entry.desc);
   const base = familyTraits(entry.familyId);
@@ -410,8 +410,148 @@ export const AVATAR_CATALOG: AvatarSpec[] = RAW_CATALOG.map((entry, idx) => {
   };
 });
 
+export let AVATAR_CATALOG: AvatarSpec[] = BASE_AVATAR_CATALOG;
+
+const HAIR_STYLES = new Set<AvatarSpec['hairStyle']>([
+  'locs',
+  'coils',
+  'waves',
+  'bob',
+  'updo',
+  'fade',
+  'ponytail',
+  'twintails',
+  'braids',
+  'long_straight',
+  'curls',
+]);
+const OUTFIT_TYPES = new Set<AvatarSpec['outfitType']>([
+  'gown',
+  'blazer',
+  'silk_shirt',
+  'cyber_jacket',
+  'corset',
+  'coat',
+  'drape',
+  'couture_cape',
+]);
+const VOICE_IDS = new Set<AvatarSpec['voiceId']>(['Kore', 'Zephyr', 'Charon', 'Fenrir', 'Puck']);
+const RADAR_STATUSES = new Set<AvatarSpec['radarStatus']>(['online', 'autonomous', 'private']);
+
+export function isValidAvatarSpec(value: unknown, expectedId?: string): value is AvatarSpec {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const avatar = value as Record<string, unknown>;
+  const allowedKeys = new Set([
+    'id',
+    'number',
+    'familyId',
+    'familyName',
+    'displayName',
+    'gender',
+    'description',
+    'vibe',
+    'skinHex',
+    'hairHex',
+    'outfitHex',
+    'accentHex',
+    'rimHex',
+    'hairStyle',
+    'outfitType',
+    'hasCrownOrHalo',
+    'hasVisor',
+    'hasWings',
+    'isVip',
+    'modelUrl',
+    'voiceId',
+    'baseSensuel',
+    'baseJaloux',
+    'baseHumour',
+    'baseTimide',
+    'blurredZone',
+    'radarAngle',
+    'radarRadius',
+    'radarStatus',
+  ]);
+  if (Object.keys(avatar).some((key) => !allowedKeys.has(key))) return false;
+  const validHex = (field: unknown) =>
+    typeof field === 'string' && /^#[\da-f]{6}$/i.test(field);
+  const validText = (field: unknown, maxLength: number) =>
+    typeof field === 'string' && field.trim().length > 0 && field.length <= maxLength;
+  const id = typeof avatar.id === 'string' ? avatar.id : '';
+
+  return (
+    /^CUP-(0[0-9]{2}|100)$/.test(id) &&
+    (!expectedId || id === expectedId) &&
+    avatar.number === Number(id.slice(4)) &&
+    validText(avatar.familyId, 40) &&
+    validText(avatar.familyName, 80) &&
+    validText(avatar.displayName, 80) &&
+    (avatar.gender === 'F' || avatar.gender === 'M' || avatar.gender === 'A') &&
+    validText(avatar.description, 1000) &&
+    validText(avatar.vibe, 120) &&
+    validHex(avatar.skinHex) &&
+    validHex(avatar.hairHex) &&
+    validHex(avatar.outfitHex) &&
+    validHex(avatar.accentHex) &&
+    validHex(avatar.rimHex) &&
+    typeof avatar.hairStyle === 'string' &&
+    HAIR_STYLES.has(avatar.hairStyle as AvatarSpec['hairStyle']) &&
+    typeof avatar.outfitType === 'string' &&
+    OUTFIT_TYPES.has(avatar.outfitType as AvatarSpec['outfitType']) &&
+    typeof avatar.hasCrownOrHalo === 'boolean' &&
+    typeof avatar.hasVisor === 'boolean' &&
+    typeof avatar.hasWings === 'boolean' &&
+    typeof avatar.isVip === 'boolean' &&
+    (avatar.modelUrl === undefined ||
+      (typeof avatar.modelUrl === 'string' &&
+        avatar.modelUrl.length <= 2048 &&
+        /^https:\/\//i.test(avatar.modelUrl))) &&
+    typeof avatar.voiceId === 'string' &&
+    VOICE_IDS.has(avatar.voiceId as AvatarSpec['voiceId']) &&
+    ['baseSensuel', 'baseJaloux', 'baseHumour', 'baseTimide'].every(
+      (key) => typeof avatar[key] === 'number' && Number.isFinite(avatar[key]) && Number(avatar[key]) >= 0 && Number(avatar[key]) <= 100,
+    ) &&
+    validText(avatar.blurredZone, 80) &&
+    typeof avatar.radarAngle === 'number' &&
+    Number.isFinite(avatar.radarAngle) &&
+    avatar.radarAngle >= 0 &&
+    avatar.radarAngle <= Math.PI * 2 &&
+    typeof avatar.radarRadius === 'number' &&
+    Number.isFinite(avatar.radarRadius) &&
+    avatar.radarRadius >= 0 &&
+    avatar.radarRadius <= 10 &&
+    typeof avatar.radarStatus === 'string' &&
+    RADAR_STATUSES.has(avatar.radarStatus as AvatarSpec['radarStatus'])
+  );
+}
+
+export function applyAvatarCatalogOverrides(overrides: unknown): void {
+  if (!Array.isArray(overrides)) {
+    AVATAR_CATALOG = BASE_AVATAR_CATALOG;
+    return;
+  }
+  const validOverrides = new Map<string, AvatarSpec>();
+  overrides.forEach((value) => {
+    if (isValidAvatarSpec(value)) validOverrides.set(value.id, value);
+  });
+  AVATAR_CATALOG = BASE_AVATAR_CATALOG.map((avatar) =>
+    validOverrides.get(avatar.id) ?? avatar,
+  );
+}
+
 export function getAvatarById(id: string): AvatarSpec {
   return AVATAR_CATALOG.find((a) => a.id === id) || AVATAR_CATALOG[0];
+}
+
+export function getAvatarPersonality(avatar: AvatarSpec) {
+  return {
+    sensuel: avatar.baseSensuel,
+    jaloux: avatar.baseJaloux,
+    humour: avatar.baseHumour,
+    timide: avatar.baseTimide,
+    communicationStyle: `Kreyòl Ayisyen · ${avatar.familyName}`.slice(0, 60),
+    boundaries: 'Respè, konsantman, sekirite ak vi prive total.',
+  };
 }
 
 export function getFamilyById(id: string): AvatarFamily {

@@ -49,6 +49,50 @@
         "updatedAt"
       ]
     },
+    "AvatarCatalogItem": {
+      "title": "AvatarCatalogItem",
+      "description": "Catalog-owned avatar identity, appearance, voice, radar data, and default personality; only the verified super-admin may modify it.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^CUP-(0[0-9]{2}|100)$" },
+        "number": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "familyId": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "familyName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "gender": { "type": "string", "enum": ["F", "M", "A"] },
+        "description": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "vibe": { "type": "string", "maxLength": 120 },
+        "skinHex": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "hairHex": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "outfitHex": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "accentHex": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "rimHex": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "hairStyle": { "type": "string", "enum": ["locs", "coils", "waves", "bob", "updo", "fade", "ponytail", "twintails", "braids", "long_straight", "curls"] },
+        "outfitType": { "type": "string", "enum": ["gown", "blazer", "silk_shirt", "cyber_jacket", "corset", "coat", "drape", "couture_cape"] },
+        "hasCrownOrHalo": { "type": "boolean" },
+        "hasVisor": { "type": "boolean" },
+        "hasWings": { "type": "boolean" },
+        "isVip": { "type": "boolean" },
+        "modelUrl": { "type": "string", "format": "uri", "pattern": "^https://" },
+        "voiceId": { "type": "string", "enum": ["Kore", "Zephyr", "Charon", "Fenrir", "Puck"] },
+        "baseSensuel": { "type": "number", "minimum": 0, "maximum": 100 },
+        "baseJaloux": { "type": "number", "minimum": 0, "maximum": 100 },
+        "baseHumour": { "type": "number", "minimum": 0, "maximum": 100 },
+        "baseTimide": { "type": "number", "minimum": 0, "maximum": 100 },
+        "blurredZone": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "radarAngle": { "type": "number", "minimum": 0, "maximum": 6.284 },
+        "radarRadius": { "type": "number", "minimum": 0, "maximum": 10 },
+        "radarStatus": { "type": "string", "enum": ["online", "autonomous", "private"] }
+      },
+      "required": [
+        "id", "number", "familyId", "familyName", "displayName", "gender",
+        "description", "vibe", "skinHex", "hairHex", "outfitHex", "accentHex",
+        "rimHex", "hairStyle", "outfitType", "hasCrownOrHalo", "hasVisor",
+        "hasWings", "isVip", "voiceId", "baseSensuel", "baseJaloux",
+        "baseHumour", "baseTimide", "blurredZone", "radarAngle", "radarRadius",
+        "radarStatus"
+      ]
+    },
     "PrivateRoom": {
       "title": "PrivateRoom",
       "description": "Private 1-on-1 3D room shared strictly between the user and one contact avatar.",
@@ -172,6 +216,10 @@
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Private user avatar profile, compiled AI persona, radar visibility, and credit wallet."
+    },
+    "/avatar_catalog/{avatarId}": {
+      "schema": { "$ref": "#/entities/AvatarCatalogItem" },
+      "description": "Shared immutable-to-users avatar catalog; writable only by the verified super-admin."
     },
     "/users/{userId}/rooms/{roomId}": {
       "schema": { "$ref": "#/entities/PrivateRoom" },

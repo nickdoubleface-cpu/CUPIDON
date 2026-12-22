@@ -59,6 +59,7 @@ export interface AvatarSpec {
   hasVisor: boolean;
   hasWings: boolean;
   isVip: boolean;
+  modelUrl?: string;
   // Voice & personality defaults
   voiceId: 'Kore' | 'Zephyr' | 'Charon' | 'Fenrir' | 'Puck';
   baseSensuel: number;
@@ -115,6 +116,9 @@ export interface Avatar3DAction {
   gesture: string;
   proximity: ProximityLevel;
   jealousy_delta: number;
+  gaze_direction: 'camera' | 'soft_left' | 'soft_right' | 'down';
+  expression_intensity: number;
+  breathing_rate: number;
 }
 
 export interface CupidonAiReply {
@@ -183,6 +187,15 @@ export interface CreditTransactionDoc {
   currencyAmount: string;
   verified: boolean;
   createdAt?: unknown;
+}
+
+export interface DiscoveryMatch {
+  avatar: AvatarSpec;
+  compatibility: number;
+  connectionReason: string;
+  sharedTraits: string[];
+  verified: boolean;
+  online: boolean;
 }
 
 export interface SubscriptionPlanSpec {

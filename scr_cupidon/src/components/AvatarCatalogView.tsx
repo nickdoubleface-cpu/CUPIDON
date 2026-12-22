@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Crown, Lock, MessageSquareHeart, Search, UserCheck } from 'lucide-react';
+import { Crown, Lock, MessageSquareHeart, Search } from 'lucide-react';
 import { AVATAR_CATALOG, AVATAR_FAMILIES } from '../data/avatars';
 import type { AvatarSpec, GenderCode, SubscriptionPlanId } from '../types';
 import AvatarStage3D from './AvatarStage3D';
@@ -8,7 +8,6 @@ interface AvatarCatalogViewProps {
   currentUserAvatarId: string;
   userPlan: SubscriptionPlanId;
   onStartPrivateRoom: (avatar: AvatarSpec) => void;
-  onAdoptAvatar: (avatar: AvatarSpec) => Promise<void>;
   onOpenPlans: () => void;
 }
 
@@ -16,14 +15,12 @@ export default function AvatarCatalogView({
   currentUserAvatarId,
   userPlan,
   onStartPrivateRoom,
-  onAdoptAvatar,
   onOpenPlans,
 }: AvatarCatalogViewProps) {
   const [familyFilter, setFamilyFilter] = useState<string>('all');
   const [genderFilter, setGenderFilter] = useState<'all' | GenderCode>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [previewAvatar, setPreviewAvatar] = useState<AvatarSpec>(AVATAR_CATALOG[0]);
-  const [adopting, setAdopting] = useState(false);
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -44,19 +41,6 @@ export default function AvatarCatalogView({
   }, [familyFilter, genderFilter, searchQuery]);
 
   const isLockedVip = previewAvatar.isVip && userPlan !== 'vip';
-
-  const handleAdopt = async () => {
-    if (isLockedVip) {
-      onOpenPlans();
-      return;
-    }
-    setAdopting(true);
-    try {
-      await onAdoptAvatar(previewAvatar);
-    } finally {
-      setAdopting(false);
-    }
-  };
 
   return (
     <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-6 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -255,17 +239,13 @@ export default function AvatarCatalogView({
                 </>
               )}
             </button>
-
-            <button
-              type="button"
-              disabled={adopting || currentUserAvatarId === previewAvatar.id}
-              onClick={handleAdopt}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#1B152A] hover:bg-[#241C38] disabled:opacity-50 border border-white/12 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap"
-            >
-              <UserCheck className="w-4 h-4 text-[#F5C451]" />
-              {currentUserAvatarId === previewAvatar.id ? 'Avatar Aktif' : 'Adopte Avatar'}
-            </button>
           </div>
+          <p className="text-xs text-[#8A7F9E]">
+            Avatar aktif la fikse depi enskripsyon. Katalòg sa a sèvi pou preview ak chanm prive.
+          </p>
+          {currentUserAvatarId === previewAvatar.id && (
+            <p className="text-[11px] text-[#F5C451]">Sa a se avatar aktif kont ou.</p>
+          )}
         </div>
       </div>
     </div>

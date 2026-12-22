@@ -9,7 +9,6 @@ import {
   MessageSquareHeart,
   PlayCircle,
   Radio,
-  SlidersHorizontal,
 } from 'lucide-react';
 import { AVATAR_CATALOG, AVATAR_FAMILIES } from '../data/avatars';
 import { triggerAutonomousReportApi } from '../services/api';
@@ -38,7 +37,6 @@ interface RadarHomeViewProps {
     creditsUsed: number;
   }) => Promise<void>;
   onMarkReportRead: (reportId: string) => Promise<void>;
-  onOpenRitualEdit: () => void;
   onOpenVideoReward: () => void;
 }
 
@@ -50,7 +48,6 @@ export default function RadarHomeView({
   onChangeRadarStatus,
   onAutonomousReportCreated,
   onMarkReportRead,
-  onOpenRitualEdit,
   onOpenVideoReward,
 }: RadarHomeViewProps) {
   const [familyFilter, setFamilyFilter] = useState<string>('all');
@@ -132,15 +129,6 @@ export default function RadarHomeView({
         </div>
 
         <div className="pointer-events-auto flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onOpenRitualEdit}
-            className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#0E0A18]/92 border border-white/10 hover:border-white/25 rounded-lg text-xs text-[#D5CCE0] hover:text-white transition-colors whitespace-nowrap"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5 text-[#FF2E7E]" />
-            <span>Nanm Avatar Mwen</span>
-          </button>
-
           <button
             type="button"
             onClick={() => setReportsDrawerOpen((v) => !v)}
